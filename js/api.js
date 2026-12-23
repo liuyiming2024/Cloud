@@ -162,7 +162,17 @@
  * 配了 worker 地址就走后端：令牌在后端手里，页面什么都不用填。
  * 这才是游客该走的路 —— 让游客自己去找 GitHub 令牌是不现实的。 */
 (function () {
-  const W = () => (window.CloudCfg && window.CloudCfg.worker) || '';
+  /* 后端地址：配置里为主，也允许站长在页面上注入一次，免得为了填个地址
+     还要改仓库再推一次页面。只接受 workers.dev 的 https 地址。 */
+  const W = () => {
+    const cfg = (window.CloudCfg && window.CloudCfg.worker) || '';
+    if (cfg) return cfg;
+    try {
+      const u = (localStorage.getItem('cloud_drive_worker') || '').trim();
+      return /^https:\/\/[a-z0-9.-]+\.workers\.dev\/?$/i.test(u)
+        ? u.replace(/\/$/, '') : '';
+    } catch (e) { return ''; }
+  };
 
   /* 把后端的错误码翻成人能懂的话。
    *
