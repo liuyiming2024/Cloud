@@ -7,8 +7,7 @@
 
 ## 怎么用
 
-1. 打开上面的地址，填一枚 GitHub Personal Access Token（需要这个仓库的
-   `contents: write` 与 `actions: write`）
+1. 打开上面的地址，用统一账号登录（<https://liuyiming2024.github.io/login.html>）
 2. 填一个加密口令
 3. 选文件，点「加密并存储」
 4. 下载时填**同一个**口令
@@ -19,8 +18,9 @@
   只在你这台浏览器里参与一次运算。
 - **GitHub 不是网盘。** 单文件上限 100MB，仓库总量建议控制在 1GB 以内。
   更大的文件会自动改走 Release 资产通道（单文件上限 2GB），但仓库越大越难维护。
-- **上传下载都要等几十秒。** 文件由 GitHub Actions 搬运一趟，
-  不是直传。这是为了换取「存储侧的高权限凭据永不出现在浏览器里」。
+- **上传下载都要等几十秒**（直连通道）。文件由 GitHub Actions 搬运一趟，
+  不是直传，为的是换取「存储侧的高权限凭据永不出现在浏览器里」；
+  接上后端后由 Worker 直接读写，不再等 Actions。
 
 ## 它不做什么
 
@@ -77,21 +77,28 @@ const off = Cloud.api.on('change', () => Cloud.api.list());
 改这里之后，主页 / Chat / Code 的 CI 都会红，按提示把副本同步过去即可；
 不要反过来改副本 —— 那样只会让四份越差越远。
 
-## 后端 Worker：写好了，刻意未启用
+## 密钥归谁：后端代持，访客只传用户密钥
 
-`worker/drive.js`（Cloudflare Worker）与 `worker/部署.md` 是完整的后端方案：
-启用后令牌放在 Worker 的 Secrets 里，浏览器从头到尾拿不到也不需要，
-游客打开页面什么都不用填，配额也由服务端真正拦截。
+站长 2026-12-23 明确：**仓库密钥一直用站长侧那枚，对面只需要登录，
+传一个账号体系内的用户密钥，不需要（也不应该拿到）仓库 PAT。**
 
-**但 `js/config.js` 的 `worker: ''` 是刻意的，不是漏配。**
-当前走浏览器直连 GitHub：页面要求用户自己填一枚有
-`contents: write` + `actions: write` 的 PAT，功能完整，也没有任何欺骗。
-启用 Worker 需要先部署、配 4 个 Secrets、确认 Supabase 的 `whoami()`
-仍在 anon 白名单里、再把地址填进配置 —— 属于部署动作，用户 2026-11-15
-明确不切换，维持现状。
+对应到代码：
 
-要启用时照 `worker/部署.md` 三步走即可；结论与理由见
-`Tool/threads/决策记录.md` 第 2 条。
+- 页面只带 `X-Access-Token`：即统一账号会话 `wxlg_sb_token`，
+  由主站 `SiteIdentity` 签发，同源共享（`js/auth.js` 只做适配，不另起炉灶）。
+- `worker/drive.js` 用 Supabase `whoami()` 验出 uid / role，再用 `DRIVE_PAT`
+  读写私有存储库 `Cloud_file`；配额、归属、站长判定全在服务端。
+- `Cloud` 仓库的 `DRIVE_PAT` / `DRIVE_REPO` Secrets 已在，
+  `drive.yml` 的搬运链路实测可跑通；浏览器从头到尾看不到它们。
+
+**当前状态**：`worker/drive.js` 与 `worker/部署.md` 齐备，但 Worker 还没有
+真实地址，所以 `js/config.js` 的 `worker` 暂为空。按部署文档建好 Worker、
+配 4 个 Secrets 后，把地址填进 `worker`（或在页面控制台写
+`localStorage.setItem('cloud_drive_worker', 'https://xxx.workers.dev')`），
+令牌框即自动收起，游客登录就能用。
+
+这是**部署动作**，不是代码缺陷；代码侧的「用户密钥 → 后端 → 我的密钥」链路已接好。
+旧文档里「刻意未启用、不改」的终态已撤销，见 `Tool/threads/决策记录.md` 第 2 条。
 
 ### 顺手修掉一句误导提示（2026-11-15 现网核对）
 
