@@ -25,7 +25,8 @@ window.CloudCfg = {
   // ⚠ 2026-12-23 站长拍板：改为后端代持密钥 —— 仓库密钥只在站长侧，
   //   访客只登录统一账号、带账号体系内的用户密钥（X-Access-Token）。
   //   这里暂时为空，是因为 Worker 还没有真实地址，不是「刻意不启用」。
-  //   部署后把地址填进来即可（见 worker/部署.md）；也可在页面控制台
+  //   国内 workers.dev 被污染，要绑自定义域名，详见 worker/部署.md。
+  //   部署后把自定义域名地址填进来即可；也可在页面控制台
   //   写 localStorage.cloud_drive_worker 即时启用，见 js/api.js 的 W()。
   //   决策依据见 Tool/threads/决策记录.md 第 2 条（旧终态已撤销）。
   worker: '',
