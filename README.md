@@ -94,7 +94,7 @@ const off = Cloud.api.on('change', () => Cloud.api.list());
 **当前状态**：`worker/drive.js` 与 `worker/部署.md` 齐备，但 Worker 还没有
 真实地址，所以 `js/config.js` 的 `worker` 暂为空。按部署文档建好 Worker、
 配 4 个 Secrets 后，把地址填进 `worker`（或在页面控制台写
-`localStorage.setItem('cloud_drive_worker', 'https://xxx.workers.dev')`），
+`localStorage.setItem('cloud_drive_worker', 'https://你的自定义域名')`），
 令牌框即自动收起，游客登录就能用。
 
 这是**部署动作**，不是代码缺陷；代码侧的「用户密钥 → 后端 → 我的密钥」链路已接好。
