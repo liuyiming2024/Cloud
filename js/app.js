@@ -87,20 +87,20 @@
       seg.querySelectorAll('button').forEach((b) =>
         b.classList.toggle('on', b.dataset.mode === state.mode)
       );
-      // 匿名时锁死：只有那一把固定口令，给不了选择。
-      // 给了选择就是骗人 —— 选了专业模式，站长就打不开你交上去的东西了。
+      // 匿名时锁死：只用本机那把匿名钥匙，不给模式选择。
+      // 给了选择就是骗人 —— 填了专业档口令，实际用的还是匿名那把。
       // 匿名时强制只显示简单框。
       // 不能只看 state.mode —— 那是上次登录时存下来的，
       // 若是 'pro'，这里会把专业档的钥匙输入框显示出来，
-      // 而 ensureKey 的匿名分支根本不读它（永远用固定钥匙）。
-      // 结果就是：用户填了口令、以为生效了，实际用的是公开那把。
+      // 而 ensureKey 的匿名分支根本不读它（永远用本机匿名钥匙）。
+      // 结果就是：用户填了口令、以为生效了，实际用的还是匿名那把。
       // 宁可显示得"少了"，也不能让人产生这种误判。
       $('#simpleBox').style.display = (anon || state.mode === 'simple') ? '' : 'none';
       $('#proBox').style.display = (!anon && state.mode === 'pro') ? '' : 'none';
       $('#refreshKey').disabled = anon;
       seg.querySelectorAll('button').forEach((b) => { b.disabled = anon; });
       hint.textContent = anon
-        ? '没登录：站长能看到你传的东西。要保密，先登录。'
+        ? '没登录：本机钥匙，站长也打不开。记得复制恢复码；半个月不访问会自动清掉。'
         : HINTS[state.mode];
     }
     seg.querySelectorAll('button').forEach((b) =>
@@ -129,22 +129,36 @@
     if (!a) {
       // 未登录也能用：归到本机的匿名 id 下，照样能传能取
       $('#whoNick').textContent = '未登录 · 匿名使用';
-      $('#whoSrc').textContent = '只认这台浏览器，换电脑就找不回了';
+      $('#whoSrc').textContent = '本机匿名钥匙，复制恢复码可换设备找回';
       $('#logout').style.display = 'none';
       $('#toLogin').style.display = '';
       // 匿名不是"功能缺失"，是"另一种约定"——必须把代价摆在眼前
+      paintAnon();
       return false;
     }
     $('#whoNick').textContent = '已识别 · ' + a.short + '…';
     $('#whoSrc').textContent = '已登录';
     $('#logout').style.display = '';
     $('#toLogin').style.display = 'none';
+    paintAnon();
     return true;
+  }
+
+  /* ---------- 匿名空间：恢复码 ----------
+   * 匿名钥匙只在本机，站长也打不开；但清了浏览器数据就一起没了。
+   * 所以把「空间 id + 钥匙」打包成一串码给人复制，并提供粘贴恢复。
+   * 恢复后要重新取钥匙、刷目录，否则界面还停在旧空间。 */
+  function paintAnon() {
+    const box = $('#anonBox');
+    if (!box) return;
+    const anon = window.CloudId.isAnon();
+    box.style.display = anon ? '' : 'none';
+    if (anon) $('#anonCode').textContent = window.CloudId.anonCode();
   }
 
   /* ---------- 拿到一把口令 ----------
    * 登录了：口令由账号派生，全局唯一，撞了自动换轮次。
-   * 没登录：匿名模式，用 config 里那把写死的固定口令，没得选。 */
+   * 没登录：匿名模式，用本机随机生成的那把钥匙，没得选。 */
   /* 现网口径：访客只登录统一账号、带账号体系内的用户密钥（X-Access-Token），
      仓库密钥只在后端。所以 state.token（历史遗留的 PAT）不再是可用门槛：
      页面上早已没有输入框，拿它判定等于让登录用户白白卡住。
@@ -159,8 +173,9 @@
       state.pass = window.CloudId.anonPass();
       state.kid = await window.CloudId.keyId(state.pass);
       state.round = 0;
-      $('#kidText').textContent = '匿名固定钥匙（不可改）';
-      log('没登录：用的是固定钥匙，站长能打开你传的东西。', 'ok');
+      $('#kidText').textContent = '本机匿名钥匙（请复制恢复码保存）';
+      log('没登录：用你这台浏览器独有的钥匙，站长也打不开。复制好上面的恢复码，清了缓存还能找回来。', 'ok');
+      paintAnon();
       return true;
     }
 
@@ -253,10 +268,14 @@
   /* 按编号找到对应的口令。
    *
    * 两种特殊情况：
-   *   · 匿名文件 —— 固定口令，谁都能解（站长要能打开这些东西）；
+   *   · 旧匿名文件 —— 公开固定口令，谁都能解（只读兼容存量）；
+ *   · 新匿名文件 —— 本机随机钥匙，只有持有恢复码的人能解；
    *   · 旧轮次的文件 —— 用上传时那一轮的口令解，不是当前这把。 */
   async function passForKid(kid, km) {
-    if (km === 'anon') return window.CloudId.anonPass();
+    // km='anon' 是旧版公开固定口令加密的存量文件，只读兼容；
+    // 新匿名文件一律 km='anonkey'，用本机随机钥匙。
+    if (km === 'anon') return window.CloudId.legacyAnonPass();
+    if (km === 'anonkey') return window.CloudId.anonPass();
     if (state.mode !== 'simple') return state.proPass;
     if (kid === state.kid) return state.pass;
     const oid = window.CloudId.ownerId();
@@ -289,6 +308,27 @@
     /* 列表筛选是纯本机行为：输入即重绘，不刷新、不请求后端。 */
     const flt = $('#filter');
     if (flt) flt.addEventListener('input', renderList);
+
+    $('#copyAnon').addEventListener('click', () => {
+      const code = window.CloudId.anonCode();
+      navigator.clipboard && navigator.clipboard.writeText
+        ? navigator.clipboard.writeText(code).then(
+            () => log('恢复码已复制，存到别处；清了浏览器数据就靠它找回。', 'ok'),
+            () => log('复制失败，请手动选中上面的码复制。', 'err'))
+        : log('浏览器不让自动复制，请手动选中上面的码复制。', 'err');
+    });
+    $('#restoreBtn').addEventListener('click', async () => {
+      const v = $('#restoreCode').value.trim();
+      if (!window.CloudId.restoreAnon(v)) {
+        log('恢复码格式不对，应为一串「anon-…:钥匙」。', 'err'); return;
+      }
+      state.pass = ''; state.kid = ''; state.keys = [];
+      $('#restoreCode').value = '';
+      paintAnon();
+      detectAccount();
+      if (await ensureKey()) loadList();
+    });
+    paintAnon();
 
     $('#toLogin').addEventListener('click', () => { window.CloudAuth.goLogin('index.html'); });
 
@@ -516,7 +556,9 @@
   }
 
   /* ---------- 上传 ---------- */
-  const MAX_FILE = 2 * 1024 * 1024 * 1024;   // 单文件 2GB
+  /* 与后端 GUEST_FILE_MAX / config.quota.guestFileMax 一致：
+   前端先挡住，别让人传完 100MB 才被后端拒一次。 */
+const MAX_FILE = 100 * 1024 * 1024;   // 单文件 100MB
 
   /* 选完就把话说清楚：多大、超不超限。
    * 别等传了半天才失败 —— 大文件传到一半才报错最浪费时间。 */
@@ -534,7 +576,7 @@
     html += '<div class="dim" style="margin-top:6px">共 ' + fs.length + ' 个，' + fmt(total) + '</div>';
     if (over.length) {
       html += '<div class="dim" style="color:var(--danger);margin-top:4px">' +
-        over.length + ' 个超过 2GB，传不上去</div>';
+        over.length + ' 个超过 100MB，传不上去</div>';
     }
     box.innerHTML = html;
   }
@@ -569,7 +611,7 @@
     if (!fs.length) { log('先选文件', 'err'); return; }
     // 只提示一次。每次上传都拦一下太烦，而风险已经说过了。
     if (window.CloudId.isAnon() && !state.anonWarned) {
-      if (!confirm('没登录，站长能看到你传的东西。\n\n要保密就先登录。继续吗？')) return;
+      if (!confirm('没登录：用的是本机匿名钥匙，站长也打不开。\n\n请先复制恢复码保存；半个月不访问会自动清掉。继续吗？')) return;
       state.anonWarned = true;
     }
     $('#upload').disabled = true;
@@ -581,7 +623,7 @@
     for (const f of fs) {
       const id = randId();
       if (f.size > MAX_FILE) {
-        log('跳过：' + f.name + '（超过 2GB，传不上去）', 'err');
+        log('跳过：' + f.name + '（超过 100MB，传不上去）', 'err');
         continue;
       }
       try {
@@ -602,7 +644,7 @@
         const out = await storeSealed(sealed, id, {
           _plain: f.name,
           size: f.size,
-          km: window.CloudId.isAnon() ? 'anon' : state.mode,
+          km: window.CloudId.isAnon() ? 'anonkey' : state.mode,
           kid: state.kid,
           fp: fp,
           proc: enc.proc,
@@ -635,7 +677,8 @@
       await syncKeys();
       const job = randId();
       await window.CloudApi.dispatch('list', job);
-      await window.CloudApi.waitJob(job);
+      const r = await window.CloudApi.waitJob(job);
+      if (r && r.purged) log('已自动清理 ' + r.purged + ' 个半个月没访问的匿名文件', 'ok');
       const raw = await window.CloudApi.readRaw('index.json');
       if (!raw) { state.files = []; renderList(); if (!quiet) log('存储是空的'); return; }
       const idx = JSON.parse(new TextDecoder().decode(raw));
@@ -657,6 +700,7 @@
       const r = await window.CloudWorker.list(window.CloudId.ownerId());
       state.files = r.files || [];
       renderList();
+      if (r.purged) log('已自动清理 ' + r.purged + ' 个半个月没访问的匿名文件', 'ok');
       if (!quiet) log('目录已刷新，共 ' + state.files.length + ' 个文件');
     } catch (e) { if (!quiet) log('列目录失败：' + e.message, 'err'); }
   }
@@ -667,7 +711,7 @@
     if (!fs.length) { log('先选文件', 'err'); return; }
     // 只提示一次。每次上传都拦一下太烦，而风险已经说过了。
     if (window.CloudId.isAnon() && !state.anonWarned) {
-      if (!confirm('没登录，站长能看到你传的东西。\n\n要保密就先登录。继续吗？')) return;
+      if (!confirm('没登录：用的是本机匿名钥匙，站长也打不开。\n\n请先复制恢复码保存；半个月不访问会自动清掉。继续吗？')) return;
       state.anonWarned = true;
     }
     $('#upload').disabled = true;
@@ -677,7 +721,7 @@
     try { await loadListW(true); known = state.files.map((f) => f.fp || ''); } catch (e) {}
 
     for (const f of fs) {
-      if (f.size > MAX_FILE) { log('跳过：' + f.name + '（超过 2GB，传不上去）', 'err'); continue; }
+      if (f.size > MAX_FILE) { log('跳过：' + f.name + '（超过 100MB，传不上去）', 'err'); continue; }
       try {
         const id = randId();
         log('加密中：' + f.name);
@@ -691,7 +735,7 @@
         const out = await storeSealed(sealed, id, {
           _plain: f.name,
           size: f.size,
-          km: window.CloudId.isAnon() ? 'anon' : state.mode,
+          km: window.CloudId.isAnon() ? 'anonkey' : state.mode,
           kid: state.kid,
           fp: fp,
           proc: enc.proc,
