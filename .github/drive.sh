@@ -124,6 +124,12 @@ fi
 GUEST_FILE_MAX=$((100 * 1024 * 1024))
 GUEST_TOTAL_MAX=$((1024 * 1024 * 1024))
 
+# 匿名空间存活期：半个月（15 天）没访问就清掉。
+# 必须与 worker/drive.js 的 ANON_TTL_DAYS 一致 —— 两条通道写同一个索引，
+# 只在一边清，另一边就会把"已经删掉"的文件重新列给人看。
+ANON_TTL_DAYS=15
+PURGED_N=0
+
 OWNER_LOGIN="${DRIVE_OWNER_LOGIN:-liuyiming2024}"
 IS_OWNER="false"
 [ "${ACTOR:-}" = "${OWNER_LOGIN}" ] && IS_OWNER="true"
@@ -156,6 +162,42 @@ write_keys() {
   local k="$1"
   put_file "${DAPI}" "${DRIVE_PAT}" "keys.json" <(echo "$k") "更新口令登记表" \
     || fail "口令登记表写入私有库失败"
+}
+
+# --- 匿名空间：最后访问与惰性清理 ---------------------------------------
+# 访问只记到「天」：同一天重复列目录，索引内容不变，put_file 的差值判断
+# 会跳过写，不会给私有库堆一串没意义的 commit。
+# access 是空间级映射 {oid: 'YYYY-MM-DD'}；旧索引没有它时，退回用该空间
+# 里最新一条文件的 at 兜底，不至于把老文件一次性误清。
+del_asset() { # del_asset <资产名>；只读查，别为清理动作平白建个 Release
+  local an="$1" rid aid
+  rid=$(drive "${DAPI}/releases/tags/latest" | jq -r '.id // empty')
+  [ -z "$rid" ] && return 0
+  aid=$(drive "${DAPI}/releases/${rid}/assets" | jq -r --arg n "$an" '.[]|select(.name==$n)|.id' | head -1)
+  [ -n "$aid" ] && drive -X DELETE "${DAPI}/releases/assets/${aid}" >/dev/null
+  return 0
+}
+purge_anon() { # 结果写到固定临时文件；用文件而不是 $(...)，否则计数传不回父 shell
+  local idx="$1" cut oids o f
+  cut=$(date -u -d "${ANON_TTL_DAYS} days ago" +%F)
+  oids=$(echo "$idx" | jq -r --arg cut "$cut" '
+    . as $i |
+    ([.files[]? | .oid] + ((.access // {}) | keys)) | unique | .[] |
+    select(startswith("anon-")) as $o |
+    ($i.access[$o] // ([ $i.files[]? | select(.oid == $o) | (.la // .at // "") ] | max // "")) as $a |
+    select(($a == "") or (($a[0:10]) < $cut)) |
+    $o')
+  PURGED_N=0
+  for o in $oids; do
+    for f in $(echo "$idx" | jq -r --arg o "$o" '.files[]? | select(.oid == $o) | .id'); do
+      del_file "${DAPI}" "${DRIVE_PAT}" "files/${o}/${f}.bin" "半个月未访问清理 ${f}"
+      del_asset "${o}__${f}.bin"
+      PURGED_N=$((PURGED_N + 1))
+    done
+    idx=$(echo "$idx" | jq -c --arg o "$o" '.files = [.files[]? | select(.oid != $o)] | .access = ((.access // {}) | del(.[$o]))')
+  done
+  echo "$idx" > /tmp/drive/purged_idx.json
+  echo "$PURGED_N" > /tmp/drive/purged_n
 }
 
 # --- Release 通道（大文件） ------------------------------------------------
@@ -245,7 +287,8 @@ case "$OP" in
     NEW=$(echo "$IDX" | jq -c --arg id "$ID" --arg n "$NAME" --argjson s "$SIZE" \
           --argjson c "$CSIZE" --arg st "$STORE" --arg km "$KM" --arg kid "$KID" --arg fp "$FP" \
           --arg oid "$OID" --arg t "$(date -u +%FT%TZ)" \
-          '.files = ([.files[]? | select(.id != $id)] + [{id:$id,name:$n,size:$s,cipher:$c,store:$st,km:$km,kid:$kid,fp:$fp,oid:$oid,at:$t}])')
+          '.files = ([.files[]? | select(.id != $id)] + [{id:$id,name:$n,size:$s,cipher:$c,store:$st,km:$km,kid:$kid,fp:$fp,oid:$oid,at:$t}])
+           | .access = ((.access // {}) + {($oid): $t[0:10]})')
     write_index "$NEW"
 
     del_file "${PAPI}" "${GITHUB_TOKEN}" "inbox/${JOB}.bin" "清理暂存 ${JOB}"
@@ -264,6 +307,10 @@ case "$OP" in
     if [ -n "$GET_OID" ] && [ "$GET_OID" != "$OID" ] && [ "$IS_OWNER" != "true" ]; then
       fail "这个文件不属于你（归属 ${GET_OID}），只有站长能处理别人的文件"
     fi
+    # 取文件也算一次访问，续上半个月的存活期
+    IDX_GET=$(echo "$IDX_GET" | jq -c --arg o "$OID" --arg d "$(date -u +%F)" \
+              '.access = ((.access // {}) + {($o): $d})')
+    write_index "$IDX_GET"
 
     DST="/tmp/drive/out.bin"
     if ! drive_raw "${DAPI}/contents/$(store_path)?ref=main" -o "$DST" 2>/dev/null \
@@ -317,9 +364,17 @@ case "$OP" in
 
   list)
     IDX=$(read_index)
+    # 惰性清理：每次有人列目录时顺带把半个月没访问的匿名空间收走。
+    purge_anon "$IDX"
+    IDX=$(cat /tmp/drive/purged_idx.json)
+    PURGED_N=$(cat /tmp/drive/purged_n)
+    # 列目录本身算一次访问（只记到天，同日不重复写）
+    IDX=$(echo "$IDX" | jq -c --arg o "$OID" --arg d "$(date -u +%F)" \
+          '.access = ((.access // {}) + {($o): $d})')
+    write_index "$IDX"
     # 默认只看自己的；站长看全部（含所有匿名者的）。
-    # 这个"全部"只同步到**公开**仓库一份供站长浏览 —— 同步过去的是密文和编号，
-    # 没有口令，站长看到也解不开匿名者的文件内容，只知道"有这么个文件"。
+    # 这个"全部"只同步到**公开**仓库一份供站长浏览 —— 同步过去的是密文和编号。
+    # 匿名钥匙由访客本机随机生成、不上传，站长只能知道"有这么个文件"，打不开。
     if [ "$IS_OWNER" = "true" ]; then
       VIEW=$(echo "$IDX" | jq -c '.')
       SCOPE="all"
@@ -330,7 +385,7 @@ case "$OP" in
     put_file "${PAPI}" "${GITHUB_TOKEN}" "index.json" <(echo "$VIEW") "同步目录（${SCOPE}）" \
       || fail "目录同步回页面仓库失败"
     okjson "$(jq -n --argjson n "$(echo "$VIEW" | jq '.files|length')" --arg s "$SCOPE" \
-            --arg o "$IS_OWNER" '{count:$n,scope:$s,owner:$o}')"
+            --arg o "$IS_OWNER" --argjson p "$PURGED_N" '{count:$n,scope:$s,owner:$o,purged:$p}')"
     ;;
 
   init)
