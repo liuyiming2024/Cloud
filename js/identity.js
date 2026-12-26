@@ -63,6 +63,7 @@
   }
 
   var ANON_KEY = 'cloud_drive_anon_uid';
+  var ANON_PASS_KEY = 'cloud_drive_anon_pass';
 
   /* ---------- 归属 id（决定文件存在哪个子目录） ----------
    * 登录了就是账号 uid；没登录就用一个本机生成的匿名 id。
@@ -89,14 +90,38 @@
   }
   function isAnon() { return !account(); }
 
-  /* 匿名模式只有一把口令：写死在 config 里的那个，没得选。
+  /* ---------- 匿名钥匙 ----------
+   * 每个匿名空间一把**本机随机**钥匙，不上传、不进 config、不给站长。
+   * 它和 anonUid 是一套：两样都存在这台浏览器里，用一串恢复码打包给人保存。
    *
-   * 这不是偷懒 —— 匿名上传的东西是"交给站长的"，站长必须能打开。
-   * 要让站长能打开，口令就不能由这台浏览器随机决定。
-   * 所以匿名模式下模式切换是被禁掉的（见 app.js 的 paint()），
-   * 用户选不了别的口令，也就不会误以为自己传的东西是保密的。 */
+   * 为什么不再用公开固定口令：那等于谁都能解匿名文件，与"加密网盘"
+   * 的初衷对不上。改完之后站长只能看到"有这么个密文文件"，打不开。
+   *
+   * 代价要说清楚：清了浏览器数据，钥匙和空间 id 一起没，文件就找不回来
+   * —— 所以界面上必须让人复制恢复码，并提供粘贴恢复的入口。 */
   function anonPass() {
-    return (window.CloudCfg && window.CloudCfg.anonPass) || '';
+    var v = ls(ANON_PASS_KEY);
+    if (v) return v;
+    var a = new Uint8Array(32);
+    crypto.getRandomValues(a);
+    v = b64url(a);
+    lsSet(ANON_PASS_KEY, v);
+    return v;
+  }
+
+  /* 旧文件用的公开固定口令，只用于解密，绝不用于新上传。 */
+  function legacyAnonPass() {
+    return (window.CloudCfg && window.CloudCfg.legacyAnonPass) || '';
+  }
+
+  /* 恢复码 = 空间 id + 本机钥匙。换设备/清缓存后粘回来，两样一起复原。 */
+  function anonCode() { return anonUid() + ':' + anonPass(); }
+  function restoreAnon(code) {
+    var m = /^(anon-[0-9a-f]{32}):([A-Za-z0-9_-]{43})$/.exec(String(code || '').trim());
+    if (!m) return false;
+    lsSet(ANON_KEY, m[1]);
+    lsSet(ANON_PASS_KEY, m[2]);
+    return true;
   }
 
   /* ---------- 查账号创建时间 ----------
@@ -160,6 +185,9 @@
     ownerId: ownerId,
     isAnon: isAnon,
     anonPass: anonPass,
+    legacyAnonPass: legacyAnonPass,
+    anonCode: anonCode,
+    restoreAnon: restoreAnon,
     fetchCreatedAt: fetchCreatedAt,
     derivePass: derivePass,
     keyId: keyId,
