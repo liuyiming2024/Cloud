@@ -77,6 +77,21 @@
     </div>
   </div>
 
+  <!-- 匿名空间：本机钥匙 + 恢复码。只在未登录时出现，由 paintAnon() 控制 -->
+  <div class="panel" id="anonBox" style="display:none">
+    <label>匿名空间恢复码</label>
+    <div class="hint">这把钥匙只在你这台浏览器里，站长也打不开。请复制存到别处；清了浏览器数据后粘回来，空间和文件才能找回。</div>
+    <div class="acct" style="margin-top:8px">
+      <code id="anonCode" style="word-break:break-all;flex:1"></code>
+      <button id="copyAnon">复制</button>
+    </div>
+    <div class="acct" style="margin-top:8px">
+      <input id="restoreCode" placeholder="换设备后把恢复码粘在这里" autocomplete="off" style="flex:1">
+      <button id="restoreBtn">恢复空间</button>
+    </div>
+    <div class="hint" style="margin-top:8px">半个月（15 天）没有任何访问，这个匿名空间里的文件会自动清掉。</div>
+  </div>
+
   <div class="panel">
     <label>上传</label>
     <input id="pick" type="file" multiple>
@@ -101,8 +116,9 @@
     <details>
       <summary>文件存哪？慢不慢？</summary>
       <p>文件先在这台电脑上锁好，再搬到存东西的地方。搬的过程不用你管。</p>
-      <p>登录后才用你自己那把钥匙；没登录时用的是固定公开钥匙，站长能打开你传的东西，别拿来放私密文件。</p>
-      <p><strong>慢</strong>：上传下载都要等一会儿，通常几十秒。单文件 100MB 以内走普通通道，更大的自动改走 Release 通道（上限 2GB）。</p>
+      <p>登录后用账号派生出来的钥匙；没登录用本机随机钥匙，站长也打不开。两种钥匙都不上传、不存服务端。</p>
+      <p>匿名钥匙请复制恢复码保存：<strong>半个月没访问，文件自动清掉</strong>；清了浏览器数据又没存码，文件也找不回来。</p>
+      <p><strong>慢</strong>：上传下载都要等一会儿，通常几十秒。单文件上限 100MB，超过会先在本机拦下。</p>
     </details>
   </div>
 
