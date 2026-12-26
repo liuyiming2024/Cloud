@@ -32,6 +32,12 @@ const GUEST_TOTAL_MAX = 1024 * 1024 * 1024;    // 总共 1GB
 
 const OID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
+/* 匿名空间的存活期：半个月（15 天）没有任何访问就清掉。
+ * 只清 anon- 空间，登录账号的文件不受这条规则影响。
+ * 清理是惰性的：每次有人列目录时顺带做一次，不需要额外的定时任务。
+ * 与 .github/drive.sh 的 ANON_TTL_DAYS 必须一致 —— 两条通道通向同一个库。 */
+const ANON_TTL_DAYS = 15;
+
 /* 允许跨域访问的前端域名白名单。
  * 为什么不再用 `*`：页面携带 X-Access-Token / x-session 访问凭据型数据，
  * `*` 意味着任何站点都能把它当前 Origin 的页面变成这个 Worker 的客户端。
@@ -116,7 +122,10 @@ export default {
       // 列表
       if (url.pathname === '/api/list' && req.method === 'GET') {
         const idx = await gh.readIndex();
-        return json({ ok: true, files: idx.files.filter((f) => f.oid === oid) });
+        const purged = await purgeAnon(gh, idx);
+        const touched = await touchAccess(gh, idx, oid);
+        if (purged && !touched) await gh.writeIndex(idx);
+        return json({ ok: true, files: idx.files.filter((f) => f.oid === oid), purged });
       }
 
       // 上传。body 就是密文原文，不经过任何编码转换。
@@ -165,9 +174,11 @@ export default {
           await gh.putFile('files/' + oid + '/' + id + '.bin', body, '存入 ' + id);
         }
 
+        idx.access = idx.access || {};
+        idx.access[oid] = today();
         idx.files = idx.files.filter((f) => f.id !== id).concat([{
           id, name: meta.name || '', size: meta.size || 0,
-          cipher: body.byteLength, store, km: meta.km || 'anon',
+          cipher: body.byteLength, store, km: meta.km || 'anonkey',
           kid: meta.kid || '', fp: meta.fp || '', proc: meta.proc || 0, oid,
           at: new Date().toISOString()
         }]);
@@ -187,6 +198,7 @@ export default {
         const idxG = await gh.readIndex();
         const hitG = idxG.files.find((f) => f.id === id);
         if (!hitG || hitG.oid !== oid) return deny(ip, '没有这个文件');
+        await touchAccess(gh, idxG, oid);   // 取文件也算一次访问
         let buf = await gh.getFile('files/' + oid + '/' + id + '.bin');
         if (!buf) buf = await gh.getAsset(oid + '__' + id + '.bin');
         if (!buf) return err('没有这个文件', 404);
@@ -207,6 +219,8 @@ export default {
         await gh.delFile('files/' + oid + '/' + id + '.bin');
         await gh.delAsset(oid + '__' + id + '.bin');
         idx.files = idx.files.filter((f) => f.id !== id);
+        idx.access = idx.access || {};
+        idx.access[oid] = today();
         await gh.writeIndex(idx);
         return json({ ok: true, id });
       }
@@ -361,6 +375,57 @@ function decodeMeta(b64) {
   }
 }
 
+/* ---------- 匿名空间：最后访问与惰性清理 ----------
+ * 访问只记到「天」：同一天内反复请求，索引内容不变，
+ * writeIndex 的差值判断会跳过那次写，不会给私有库堆一串无意义的 commit。
+ * access 是空间级映射 {oid: 'YYYY-MM-DD'}；旧索引没有它时，
+ * 退回用该空间里最新一条文件的 at 兜底，不至于把老文件一次性误清。 */
+function today() { return new Date().toISOString().slice(0, 10); }
+
+function accessOf(idx, oid) {
+  const a = idx.access && idx.access[oid];
+  if (a) return String(a).slice(0, 10);
+  let last = '';
+  for (const f of idx.files || []) {
+    if (f.oid === oid) {
+      const x = String(f.la || f.at || '').slice(0, 10);
+      if (x > last) last = x;
+    }
+  }
+  return last;
+}
+
+async function touchAccess(gh, idx, oid) {
+  const d = today();
+  if (accessOf(idx, oid) === d) return false;
+  idx.access = idx.access || {};
+  idx.access[oid] = d;
+  await gh.writeIndex(idx);
+  return true;
+}
+
+/* 返回清掉的文件条数；只动 anon- 开头且半个月没访问的空间。 */
+async function purgeAnon(gh, idx) {
+  const cut = Date.now() - ANON_TTL_DAYS * 86400000;
+  const oids = new Set();
+  for (const f of idx.files || []) oids.add(f.oid);
+  for (const o of Object.keys(idx.access || {})) oids.add(o);
+  let purged = 0;
+  for (const oid of oids) {
+    if (typeof oid !== 'string' || !oid.startsWith('anon-')) continue;
+    const a = accessOf(idx, oid);
+    if (!a || Date.parse(a) >= cut) continue;   // 还在半个月内
+    for (const f of (idx.files || []).filter((x) => x.oid === oid)) {
+      await gh.delFile('files/' + oid + '/' + f.id + '.bin');
+      await gh.delAsset(oid + '__' + f.id + '.bin');
+      purged++;
+    }
+    idx.files = (idx.files || []).filter((x) => x.oid !== oid);
+    if (idx.access) delete idx.access[oid];
+  }
+  return purged;
+}
+
 /* ---------- GitHub 私有库读写 ---------- */
 class GitHub {
   constructor(token, repo) {
@@ -456,7 +521,10 @@ class GitHub {
   }
 
   async getAsset(name) {
-    const rid = await this.releaseId();
+    /* 只读：清理/下载不该为了找资产而凭空建一个 Release。 */
+    const rel = await this.req('/releases/tags/latest');
+    if (!rel) return null;
+    const rid = (await rel.json()).id;
     const r = await this.req('/releases/' + rid + '/assets?per_page=100');
     if (!r) return null;
     const list = await r.json();
@@ -470,7 +538,11 @@ class GitHub {
   }
 
   async delAsset(name) {
-    const rid = await this.releaseId();
+    /* 惰性清理会对每个过期文件调一次；这里必须只读，
+       否则库里从没传过大文件时，清一次空目录会平白建出个 Release。 */
+    const rel = await this.req('/releases/tags/latest');
+    if (!rel) return false;
+    const rid = (await rel.json()).id;
     const r = await this.req('/releases/' + rid + '/assets?per_page=100');
     if (!r) return false;
     const list = await r.json();
