@@ -18,7 +18,7 @@ globalThis.window=globalThis;
 globalThis.location={href:'',pathname:'/Cloud/index.html',origin:'https://liuyiming2024.github.io'};
 globalThis.document={createElement:()=>({}),head:{appendChild:()=>{}}};
 globalThis.CloudCfg={crypto:{iterations:20000,chunkSize:4*1024*1024},simpleSalt:'test',
-  anonPass:'gEjKtd53fiG4dJ0nrrq9iFq1YZX11rCZ18h0jfUW'};
+  legacyAnonPass:'gEjKtd53fiG4dJ0nrrq9iFq1YZX11rCZ18h0jfUW'};
 new Function(fs.readFileSync(path.join(ROOT,'js/auth.js'),'utf8'))();
 new Function(fs.readFileSync(path.join(ROOT,'js/crypto.js'),'utf8'))();
 new Function(fs.readFileSync(path.join(ROOT,'js/identity.js'),'utf8'))();
@@ -94,10 +94,10 @@ delete globalThis.window.CloudAuth.rpc;
 ok('没有 rpc 能力时安全返回空',
    await I.fetchCreatedAt('uid-si')==='');
 
-// 匿名口令与账号口令不混
+// 匿名本机钥匙与账号口令不混
 const anon=I.anonPass();
 const real=await I.derivePass('uid-abc','2026-01-01T00:00:00Z',0);
-ok('账号口令 ≠ 匿名固定口令', real!==anon);
+ok('账号口令 ≠ 匿名本机钥匙', real!==anon);
 
 console.log('\n通过 '+pass+'，失败 '+fail);
 process.exit(fail?1:0);
