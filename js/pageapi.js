@@ -55,7 +55,7 @@
     }
 
     // 匿名分支必须放在查账号**之前**：
-    // 主页面匿名时是能用的（固定口令），若这里不认，
+    // 主页面匿名时是能用的（本机随机钥匙），若这里不认，
     // Code 通过 iframe 调就会报"没识别到账号"——同一个账号体系，
     // 直接打开能用、嵌在 Code 里不能用，这种不一致最难排查。
     if (window.CloudId.isAnon()) {
@@ -146,7 +146,7 @@
     upload: async function (file, name, proc) {
       if (!await ensure()) throw new Error(P.reason);
       // 超了就立刻说，别让调用方白加密一遍大文件 —— 那很耗时
-      if (file.size > 2 * 1024 * 1024 * 1024) throw new Error('文件超过 2GB，传不上去');
+      if (file.size > 100 * 1024 * 1024) throw new Error('文件超过 100MB，传不上去');
       const nm = name || file.name || ('blob-' + randId());
       const id = randId();
 
