@@ -150,6 +150,12 @@ export default {
         if (meta.fp && idx.files.some((f) => f.fp === meta.fp)) {
           return err('已经有完全一样的内容了', 409);
         }
+        /* 口令编号撞库：派生因子含 uid，撞号概率极低，但不能没有出口。
+           前端不再触发公开仓 Actions 做 bind 检查，改由后端在写入前拦一次；
+           撞了用户点「换一把新钥匙」，轮次 +1 重算即可。 */
+        if (meta.kid && idx.files.some((f) => f.kid === meta.kid && f.oid !== oid)) {
+          return err('口令编号与别人撞了，请点「换一把新钥匙」再试', 409);
+        }
 
         let store = 'git';
         if (body.byteLength > MAX_DIRECT) {
