@@ -91,6 +91,7 @@
       <div><label style="margin:0">我存的东西 <span id="quota"></span></label></div>
       <button id="refresh">刷新</button>
     </div>
+    <input id="filter" type="search" placeholder="按文件名筛选（只在本机比对，不上传）" autocomplete="off" style="margin-bottom:8px">
     <div id="list"><div class="dim">点「刷新」载入</div></div>
   </div>
 
@@ -100,8 +101,8 @@
     <details>
       <summary>文件存哪？慢不慢？</summary>
       <p>文件先在这台电脑上锁好，再搬到存东西的地方。搬的过程不用你管。</p>
-      <p>钥匙只有你有（登录后）。我们看不到，也没存。</p>
-      <p><strong>慢</strong>：上传下载都要等一会儿，通常几十秒。单个文件最大 2GB。</p>
+      <p>登录后才用你自己那把钥匙；没登录时用的是固定公开钥匙，站长能打开你传的东西，别拿来放私密文件。</p>
+      <p><strong>慢</strong>：上传下载都要等一会儿，通常几十秒。单文件 100MB 以内走普通通道，更大的自动改走 Release 通道（上限 2GB）。</p>
     </details>
   </div>
 
