@@ -11,7 +11,7 @@ globalThis.document={readyState:'complete',querySelector:()=>null,
   addEventListener:()=>{},createElement:()=>({}),head:{appendChild:()=>{}}};
 globalThis.parent=null;
 globalThis.location={href:'',pathname:'/Cloud/index.html',origin:'https://liuyiming2024.github.io'};
-globalThis.CloudCfg={crypto:{iterations:20000,chunkSize:4*1024*1024},simpleSalt:'t',anonPass:'anonkey',worker:''};
+globalThis.CloudCfg={crypto:{iterations:20000,chunkSize:4*1024*1024},simpleSalt:'t',legacyAnonPass:'anonkey',worker:''};
 new Function(fs.readFileSync(path.join(ROOT,'js/crypto.js'),'utf8'))();
 new Function(fs.readFileSync(path.join(ROOT,'js/auth.js'),'utf8'))();
 new Function(fs.readFileSync(path.join(ROOT,'js/identity.js'),'utf8'))();
@@ -58,7 +58,7 @@ const psrc=fs.readFileSync(path.join(ROOT,'js/pageapi.js'),'utf8');
 ok('pageapi 里匿名分支排在查账号之前（不认账号也能就绪）',
    psrc.indexOf('isAnon()') < psrc.indexOf('window.CloudId.account()'));
 ok('pageapi 不再用 acc.uid（改用 ownerId）', !/acc\.uid/.test(psrc));
-ok('匿名走固定口令', /anonPass\(\)/.test(psrc));
+ok('匿名走本机钥匙', /anonPass\(\)/.test(psrc));
 
 console.log('\n通过 '+pass+'，失败 '+fail);
 process.exit(fail?1:0);
