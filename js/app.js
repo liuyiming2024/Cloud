@@ -286,6 +286,10 @@
     initTheme();
     initMode();
 
+    /* 列表筛选是纯本机行为：输入即重绘，不刷新、不请求后端。 */
+    const flt = $('#filter');
+    if (flt) flt.addEventListener('input', renderList);
+
     $('#toLogin').addEventListener('click', () => { window.CloudAuth.goLogin('index.html'); });
 
     $('#logout').addEventListener('click', async () => {
@@ -767,9 +771,21 @@
       return;
     }
     // 分卷文件只显示代表那一条（第 0 卷），否则一个文件会占好几行
-    const rows = state.files.filter((f) => !(f.volN > 1 && f.vol !== 0));
+    /* 筛选：只在本机比对本已解密的文件名，不发起任何请求。
+       没有文件夹/重命名这类组织能力时，至少别让人在长列表里干瞪眼。 */
+    const q = (($('#filter') && $('#filter').value) || '').trim().toLowerCase();
+    const rows = state.files.filter((f) => !(f.volN > 1 && f.vol !== 0)).filter((f) => {
+      if (!q) return true;
+      let nm = '';
+      try { nm = state.pass ? window.CloudCrypto.decryptText(f.name, state.pass) : ''; } catch (e) {}
+      return nm.toLowerCase().indexOf(q) >= 0 || String(f.id || '').toLowerCase().indexOf(q) >= 0;
+    });
     paintQuota(state.files);
     // 分卷只显示代表那一条（第 0 卷），否则一个文件会占好几行
+    if (!rows.length && state.files.length) {
+      box.innerHTML = '<div class="dim">没有匹配「' + esc(q) + '」的文件。清空上面的筛选框看全部。</div>';
+      return;
+    }
     box.innerHTML = rows.map((f) => {
       // 解不开时别只说"解不开" ——
       // 那会让人以为文件坏了、去反复重传，而真正的原因往往是
