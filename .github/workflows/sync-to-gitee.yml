@@ -98,8 +98,8 @@ jobs:
       - name: 提交诊断日志
         if: failure()
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name  "AI"
+          git config user.email "ai@users.noreply.github.com"
           git checkout --orphan mirror-debug 2>/dev/null || git checkout mirror-debug
           git rm -rf . --quiet 2>/dev/null || true
           mkdir -p dbg
